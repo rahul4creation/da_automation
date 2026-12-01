@@ -1,4 +1,5 @@
 import cors from "cors";
+import { createHash } from "node:crypto";
 import express from "express";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -786,12 +787,12 @@ app.get("/api/projects", async (req, res, next) => {
 app.post("/api/projects", async (req, res, next) => {
   try {
     const actor = await requestActor(req);
-    const projectId = assertProjectId(req.body.projectId || slugify(req.body.projectName || ""));
-    const projectName = String(req.body.projectName || projectId).trim();
+    const requestedProjectId = assertProjectId(req.body.projectId || slugify(req.body.projectName || ""));
+    const projectName = String(req.body.projectName || requestedProjectId).trim();
     const owner = String(req.body.owner || "").trim() || actor.username;
     const targetPlatform = String(req.body.targetPlatform || "").trim();
-    const projectRoot = projectPath(projectId);
-    if (fs.existsSync(projectRoot)) {
+    const projectId = await reserveProjectId(requestedProjectId, actor.username);
+    if (!projectId) {
       return res.status(409).json({ error: "Project already exists." });
     }
 
@@ -1021,6 +1022,35 @@ function phasePath(projectId, phaseId, ...parts) {
 
 function projectPath(projectId, ...parts) {
   return path.join(PROJECTS_ROOT, projectId, ...parts);
+}
+
+async function reserveProjectId(requestedId, username) {
+  const normalizedUser = username.trim().toLowerCase();
+  const userSlug = slugify(username).slice(0, 12) || "user";
+  const hash = createHash("sha256").update(`${normalizedUser}\0${requestedId}`).digest("hex").slice(0, 8);
+  await ensureDir(PROJECTS_ROOT);
+
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const suffix = attempt === 0 ? "" : `-${userSlug}-${hash}${attempt > 1 ? `-${attempt}` : ""}`;
+    const projectId = attempt === 0 ? requestedId : `${requestedId.slice(0, 63 - suffix.length)}${suffix}`;
+    try {
+      await fsp.mkdir(projectPath(projectId));
+      return projectId;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      let existing = null;
+      try {
+        existing = await readProjectState(projectId);
+      } catch (readError) {
+        if (readError?.statusCode !== 404) throw readError;
+      }
+      if (existing && projectOwnerUserName(existing).toLowerCase() === normalizedUser) return null;
+    }
+  }
+
+  const error = new Error("Could not allocate a unique project ID.");
+  error.statusCode = 409;
+  throw error;
 }
 
 function loadEnvFile(filePath) {
