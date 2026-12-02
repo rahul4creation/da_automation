@@ -83,6 +83,7 @@ type DashboardArtifact = {
   size?: number;
   modifiedAt?: string;
   canView?: boolean;
+  verificationStatus?: string;
 };
 
 type DashboardChecklistOption = {
@@ -1547,6 +1548,17 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
   }));
   const [autoTimestamp, setAutoTimestamp] = useState(true);
   const [runStatus, setRunStatus] = useState("Sample loaded for flow preview. Run a live review to query Grafana and create fresh saved artifacts.");
+  const [feederComparison, setFeederComparison] = useState<Array<{
+    audit_label: string;
+    comparison_basis: string;
+    main_display_value: string;
+    validation_display_value: string;
+    display_difference: string;
+    main_value: number | null;
+    validation_value: number | null;
+    category_values: Record<string, number>;
+    note: string;
+  }>>([]);
   const [dashboardArtifacts, setDashboardArtifacts] = useState<DashboardArtifact[]>([]);
   const [artifactFolder, setArtifactFolder] = useState("");
   const [artifactStatus, setArtifactStatus] = useState("Run a live review to generate dashboard review PDF files.");
@@ -1631,6 +1643,21 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
 
   function updateForm(key: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateDashboardUrl(key: "mainUrl" | "validationUrl", value: string) {
+    setForm((current) => {
+      const next = { ...current, [key]: value };
+      const range = parseDashboardSetupUrl(value, next.baseUrl);
+      if (range?.timeFrom || range?.timeTo) {
+        const mainRange = key === "validationUrl" ? parseDashboardSetupUrl(next.mainUrl, next.baseUrl) : null;
+        if (key === "mainUrl" || (!mainRange?.timeFrom && !mainRange?.timeTo)) {
+          next.timeFrom = range.timeFrom || "now-1h";
+          next.timeTo = range.timeTo || "now";
+        }
+      }
+      return next;
+    });
   }
 
   function analyzeDashboardSetup() {
@@ -1915,6 +1942,7 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
     setAutoTimestamp(true);
     updateForm("reviewTimestamp", latestTimestamp);
     setRunning(true);
+    setFeederComparison([]);
     setRunStatus(`Running ${dashboardModeLabel(runMode).toLowerCase()} through the local dashboard review backend.`);
     const controller = new AbortController();
     const slowStatusTimer = window.setTimeout(() => {
@@ -1926,6 +1954,15 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
     }, 180000);
     const timeoutTimer = window.setTimeout(() => controller.abort(), dashboardReviewClientTimeoutMs);
     try {
+      const validationUid = parseDashboardSetupUrl(form.validationUrl, effectiveBaseUrl)?.uid;
+      const isFeederPair = runMode === "fixed" && parsedMain?.uid === "b5a70464-363c-4b81-8ffc-d3842328cd1d" && validationUid === "ef5257b1-d78f-47cc-9b87-4f0df2822594";
+      if (isFeederPair) {
+        const capabilitiesResponse = await fetch(`${reviewApiBase}/api/review-capabilities`);
+        const capabilities = await capabilitiesResponse.json().catch(() => ({}));
+        if (!capabilitiesResponse.ok || !capabilities.features?.includes("rendered_feeder_comparison")) {
+          throw new Error("The review backend is outdated. Restart the dashboard review service, then run this comparison again. Earlier PDFs may contain API re-query values.");
+        }
+      }
       const response = await fetch(`${reviewApiBase}/api/run-review`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1953,6 +1990,13 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
       if (!response.ok || !payload.ok) {
         throw new Error(payload.error || `Dashboard review failed with HTTP ${response.status}.`);
       }
+      const feederRows = (Array.isArray(payload.result?.panels) ? payload.result.panels : []).filter(
+        (row: { audit_label?: string; category_values?: Record<string, number>; comparison_basis?: string }) =>
+          (row.audit_label === "Total Feeder Count" || row.audit_label === "Total Load") && row.category_values && row.comparison_basis?.startsWith("rendered_")
+      );
+      if (isFeederPair && feederRows.length !== 2) {
+        throw new Error("The review did not contain rendered values for both feeder checks. Ignore this PDF and restart the review backend before rerunning.");
+      }
       const savedFolder = payload.paths?.folder ? ` Fresh artifacts were saved under ${payload.paths.folder}.` : "";
       const generatedPdfs = dashboardArtifactsFromPaths(payload.paths);
       if (generatedPdfs.length) {
@@ -1961,7 +2005,11 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
         setArtifactStatus(`${generatedPdfs.length} dashboard review PDF file(s) ready.`);
       }
       void loadDashboardArtifacts(payload.paths?.folder || "");
-      setRunStatus(`Live dashboard review completed.${savedFolder}`);
+      setFeederComparison(feederRows);
+      const incompleteFeederRows = isFeederPair && feederRows.some((row: { main_value?: number | null; validation_value?: number | null }) => row.main_value == null || row.validation_value == null);
+      setRunStatus(incompleteFeederRows
+        ? `Review saved with incomplete rendered feeder data. Missing values were not compared.${savedFolder}`
+        : `Live dashboard review completed.${savedFolder}`);
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         setRunStatus("Live review is taking longer than 10 minutes, so the browser stopped waiting. The backend may still finish; use Refresh PDFs to check for completed artifacts.");
@@ -2053,7 +2101,7 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
           <label className="dashboard-field dashboard-field-wide">
             <span>Main dashboard URL</span>
             <input
-              onChange={(event) => updateForm("mainUrl", event.target.value)}
+              onChange={(event) => updateDashboardUrl("mainUrl", event.target.value)}
               placeholder="https://host/grafana/d/uid/slug?var-region=All"
               type="url"
               value={form.mainUrl}
@@ -2063,7 +2111,7 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
             <label className="dashboard-field dashboard-field-wide">
               <span>Validation dashboard URL</span>
               <input
-                onChange={(event) => updateForm("validationUrl", event.target.value)}
+                onChange={(event) => updateDashboardUrl("validationUrl", event.target.value)}
                 placeholder="Required for fixed comparison mode"
                 type="url"
                 value={form.validationUrl}
@@ -2332,6 +2380,52 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
           <span className="dashboard-run-status">{runStatus}</span>
         </div>
 
+        {feederComparison.length > 0 && (
+          <section className="dashboard-rendered-comparison" aria-label="Rendered feeder comparison">
+            <h3>Feeder comparison</h3>
+            <div className="dashboard-rendered-table-wrap">
+              <table>
+                <thead><tr><th>Check</th><th>Category dashboard</th><th>Feeder Tabular</th><th>Observed gap</th><th>Assessment</th></tr></thead>
+                <tbody>
+                  {feederComparison.map((row) => (
+                    <tr key={row.audit_label}>
+                      <th scope="row">{row.audit_label}</th>
+                      <td>{row.main_display_value}</td>
+                      <td>{row.validation_display_value}</td>
+                      <td>{row.display_difference}</td>
+                      <td>{row.main_value == null || row.validation_value == null ? "Incomplete panel data; see review PDF" : row.main_value === row.validation_value ? "Displayed totals agree" : "Observed gap; source scopes differ"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <details>
+              <summary>Displayed category values</summary>
+              <div className="dashboard-rendered-table-wrap">
+                <table>
+                  <thead><tr><th>Category</th><th>Feeder count</th><th>Load (MW)</th></tr></thead>
+                  <tbody>
+                    {Object.keys(feederComparison[0]?.category_values || {}).map((category) => (
+                      <tr key={category}>
+                        <th scope="row">{category}</th>
+                        <td>{feederComparison.find((row) => row.audit_label === "Total Feeder Count")?.category_values[category]?.toLocaleString() ?? "Not verified"}</td>
+                        <td>{feederComparison.find((row) => row.audit_label === "Total Load")?.category_values[category]?.toLocaleString() ?? "Not verified"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">Sum of displayed categories</th>
+                      <td>{feederComparison.find((row) => row.audit_label === "Total Feeder Count")?.main_display_value ?? "Not verified"}</td>
+                      <td>{feederComparison.find((row) => row.audit_label === "Total Load")?.main_display_value ?? "Not verified"}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </details>
+          </section>
+        )}
+
         <div className="dashboard-artifact-panel">
           <div className="dashboard-artifact-head">
             <div>
@@ -2350,6 +2444,7 @@ function DashboardReviewPlaceholder({ project, username }: { project: ProjectDet
                   <FileText size={17} />
                   <span>
                     {file.displayName || file.name}
+                    {file.verificationStatus && <small className={file.verificationStatus.startsWith("API re-query") || file.verificationStatus.includes("incomplete") ? "dashboard-artifact-warning" : "dashboard-artifact-verified"}>{file.verificationStatus}</small>}
                     <small>
                       {file.artifactType || "Dashboard review PDF"} | {formatBytes(file.size || 0)}
                       {file.modifiedAt ? ` | ${formatOptionalDateTime(file.modifiedAt)}` : ""}
@@ -2511,7 +2606,9 @@ function parseDashboardSetupUrl(input: string, fallbackBase?: string) {
     return {
       uid,
       baseUrl: normalizeBaseUrl(`${url.origin}${prefix ? `/${prefix}` : ""}`),
-      variableCount
+      variableCount,
+      timeFrom: url.searchParams.get("from")?.trim() || "",
+      timeTo: url.searchParams.get("to")?.trim() || ""
     };
   } catch {
     return null;

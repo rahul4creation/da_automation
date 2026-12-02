@@ -962,6 +962,58 @@ button {
   line-height: 1.45;
 }
 
+.dashboard-rendered-comparison {
+  border-top: 1px solid #d7dee6;
+  padding-top: 14px;
+}
+
+.dashboard-rendered-comparison h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.dashboard-rendered-comparison details {
+  margin-top: 10px;
+}
+
+.dashboard-rendered-comparison summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.dashboard-rendered-table-wrap {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.dashboard-rendered-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dashboard-rendered-table-wrap th,
+.dashboard-rendered-table-wrap td {
+  border: 1px solid #d7dee6;
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.dashboard-rendered-table-wrap thead th {
+  background: #eef4f7;
+}
+
+.dashboard-artifact-warning {
+  color: #a52a21;
+  font-weight: 700;
+}
+
+.dashboard-artifact-verified {
+  color: #166b42;
+  font-weight: 700;
+}
+
 .dashboard-artifact-panel {
   display: grid;
   gap: 10px;
