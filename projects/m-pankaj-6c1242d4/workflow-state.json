@@ -1,0 +1,56 @@
+{
+  "projectId": "m-pankaj-6c1242d4",
+  "projectName": "MSEDCL",
+  "owner": "Pankaj",
+  "ownerUserName": "Pankaj",
+  "createdByUserName": "Pankaj",
+  "targetPlatform": "Grafana",
+  "status": "active",
+  "currentPhaseId": "01-requirement-intake",
+  "createdAt": "2026-12-02T13:03:25.104Z",
+  "updatedAt": "2026-12-02T13:03:25.104Z",
+  "phases": {
+    "01-requirement-intake": {
+      "status": "in-progress",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    },
+    "02-ai-analysis-understanding": {
+      "status": "not-started",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    },
+    "03-sql-draft-logic-preparation": {
+      "status": "not-started",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    },
+    "04-dashboard-report-development": {
+      "status": "not-started",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    },
+    "05-ai-review-validation": {
+      "status": "not-started",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    },
+    "06-testing-verification": {
+      "status": "not-started",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    },
+    "07-approval-delivery": {
+      "status": "not-started",
+      "gateRecommendation": "TBD",
+      "lastArtifact": "",
+      "updatedAt": "2026-12-02T13:03:25.104Z"
+    }
+  }
+}
